@@ -1,6 +1,8 @@
 plugins {
-	id 'net.fabricmc.fabric-loom' version "${loom_version}"
+	id 'java'
 	id 'maven-publish'
+	id 'net.neoforged.moddev.legacyforge' version "${moddev_version}"
+	id 'com.gradleup.shadow' version "${shadow_version}"
 }
 
 version = project.mod_version
@@ -10,67 +12,134 @@ base {
 	archivesName = project.archives_base_name
 }
 
+java {
+	toolchain {
+		languageVersion = JavaLanguageVersion.of(17)
+	}
+	withSourcesJar()
+}
+
+legacyForge {
+	version = "${project.minecraft_version}-${project.forge_version}"
+	validateAccessTransformers = true
+	accessTransformers.from(file('src/main/resources/META-INF/accesstransformer.cfg'))
+	addModdingDependenciesTo(sourceSets.test)
+
+	runs {
+		server {
+			server()
+			programArgument '--nogui'
+		}
+	}
+
+	mods {
+		"${project.mod_id}" {
+			sourceSet sourceSets.main
+		}
+	}
+}
+
 repositories {
-	maven { url = 'https://api.modrinth.com/maven' }
+	mavenCentral()
+}
+
+configurations {
+	shade
+	shade.transitive = true
+	implementation.extendsFrom(shade)
+	additionalRuntimeClasspath.extendsFrom(shade)
 }
 
 dependencies {
-	minecraft "com.mojang:minecraft:${project.minecraft_version}"
-	implementation "net.fabricmc:fabric-loader:${project.loader_version}"
-	implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
-	// Vanish is optional at runtime and must not be bundled into this mod.
-	compileOnly "maven.modrinth:vanish:${project.vanish_version}"
-	implementation include("net.kyori:adventure-platform-fabric:${project.adventure_platform_version}")
-	implementation include("org.yaml:snakeyaml:2.6")
-	implementation include("redis.clients:jedis:${project.jedis_version}")
-	include("org.apache.commons:commons-pool2:2.12.1")
-	include("org.json:json:20250517")
-	include("redis.clients.authentication:redis-authx-core:0.1.1-beta2")
+	shade("net.kyori:adventure-text-minimessage:${project.adventure_version}") {
+		exclude group: 'org.jetbrains', module: 'annotations'
+	}
+	shade("net.kyori:adventure-text-serializer-gson:${project.adventure_version}") {
+		exclude group: 'com.google.code.gson', module: 'gson'
+		exclude group: 'org.jetbrains', module: 'annotations'
+	}
+	shade("org.yaml:snakeyaml:${project.snakeyaml_version}")
+	shade("redis.clients:jedis:${project.jedis_version}") {
+		exclude group: 'org.slf4j', module: 'slf4j-api'
+		exclude group: 'com.google.code.gson', module: 'gson'
+	}
 
 	testImplementation "org.junit.jupiter:junit-jupiter:5.13.4"
 	testImplementation "com.github.fppt:jedis-mock:1.1.16"
 	testRuntimeOnly "org.junit.platform:junit-platform-launcher:1.13.4"
 }
 
-processResources {
-	def modProperties = [
-		version: project.version,
+tasks.named('processResources', ProcessResources).configure {
+	def replaceProperties = [
+		mod_id           : project.mod_id,
+		mod_name         : project.mod_name,
+		mod_version      : project.mod_version,
 		minecraft_version: project.minecraft_version,
-		loader_version: project.loader_version,
-		fabric_api_version: project.fabric_api_version,
-		adventure_platform_version: project.adventure_platform_version
+		forge_version    : project.forge_version
 	]
-	inputs.properties modProperties
+	inputs.properties replaceProperties
 
-	filesMatching("fabric.mod.json") {
-		expand modProperties
+	filesMatching(['META-INF/mods.toml', 'pack.mcmeta']) {
+		expand replaceProperties
 	}
 }
 
 tasks.withType(JavaCompile).configureEach {
-	options.release = 25
+	options.encoding = 'UTF-8'
+	options.release = 17
 }
 
-tasks.named("test") {
+tasks.named('test', Test).configure {
 	useJUnitPlatform()
 }
 
-java {
-	withSourcesJar()
-	sourceCompatibility = JavaVersion.VERSION_25
-	targetCompatibility = JavaVersion.VERSION_25
-}
-
-jar {
-	from("LICENSE") {
+tasks.named('jar', Jar).configure {
+	archiveClassifier = 'slim'
+	from('LICENSE') {
 		rename { "${it}_${project.name}" }
 	}
 }
 
+tasks.named('shadowJar', com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar).configure {
+	archiveClassifier = ''
+	configurations = [project.configurations.shade]
+	mergeServiceFiles()
+	filesMatching('META-INF/services/**') {
+		duplicatesStrategy = DuplicatesStrategy.INCLUDE
+	}
+
+	relocate 'net.kyori', 'dev.crossserverchat.libs.kyori'
+	relocate 'org.yaml.snakeyaml', 'dev.crossserverchat.libs.snakeyaml'
+	relocate 'redis.clients', 'dev.crossserverchat.libs.redis.clients'
+	relocate 'org.apache.commons.pool2', 'dev.crossserverchat.libs.commons.pool2'
+	relocate 'org.json', 'dev.crossserverchat.libs.org.json'
+
+	exclude 'module-info.class'
+	exclude 'META-INF/versions/**/module-info.class'
+	exclude 'META-INF/maven/**'
+	exclude 'META-INF/LICENSE*'
+	exclude 'META-INF/NOTICE*'
+	exclude 'META-INF/*.SF'
+	exclude 'META-INF/*.DSA'
+	exclude 'META-INF/*.RSA'
+
+	from('LICENSE') {
+		rename { "${it}_${project.name}" }
+	}
+}
+
+obfuscation {
+	reobfuscate(tasks.named('shadowJar'), sourceSets.main)
+}
+
+tasks.named('assemble').configure {
+	dependsOn tasks.named('reobfShadowJar')
+}
+
 publishing {
 	publications {
-		create("mavenJava", MavenPublication) {
-			from components.java
+		create('mavenJava', MavenPublication) {
+			artifact tasks.named('reobfShadowJar')
 		}
 	}
 }

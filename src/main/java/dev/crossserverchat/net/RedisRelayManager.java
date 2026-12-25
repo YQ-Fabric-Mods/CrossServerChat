@@ -1,6 +1,5 @@
 package dev.crossserverchat.net;
 
-import dev.crossserverchat.compat.VanishCompat;
 import dev.crossserverchat.config.RelayConfig;
 import dev.crossserverchat.config.RelayConfigManager;
 import dev.crossserverchat.playerlist.LocalPlayer;
@@ -40,6 +39,7 @@ import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
@@ -64,10 +64,10 @@ public final class RedisRelayManager {
 			0L,
 			TimeUnit.MILLISECONDS,
 			new LinkedBlockingQueue<>(),
-			Thread.ofPlatform().name("cross-server-chat-manager").factory()
+			namedThreadFactory("cross-server-chat-manager", false)
 	);
 	private final ScheduledExecutorService timer = Executors.newSingleThreadScheduledExecutor(
-			Thread.ofPlatform().daemon().name("cross-server-chat-timer").factory()
+			namedThreadFactory("cross-server-chat-timer", true)
 	);
 	private final Object taskGate = new Object();
 	private final Object connectionLock = new Object();
@@ -208,10 +208,13 @@ public final class RedisRelayManager {
 				: new String[]{REDIS_CHANNEL};
 
 		closingSubscriber = false;
-		subscriberThread = Thread.ofPlatform()
-				.daemon()
-				.name("cross-server-chat-redis-subscriber")
-				.start(() -> subscriptionLoop(ready, failure, expectedSubscriptions, channels));
+		Thread thread = new Thread(
+				() -> subscriptionLoop(ready, failure, expectedSubscriptions, channels),
+				"cross-server-chat-redis-subscriber"
+		);
+		thread.setDaemon(true);
+		thread.start();
+		subscriberThread = thread;
 
 		try {
 			if (!ready.await(config.connectTimeoutSeconds(), TimeUnit.SECONDS)) {
@@ -414,10 +417,18 @@ public final class RedisRelayManager {
 	private LocalPlayer localPlayer(ServerPlayer player) {
 		return new LocalPlayer(
 				player.getUUID(),
-				player.getGameProfile().name(),
-				player.connection.latency(),
-				VanishCompat.isVanished(player)
+				player.getGameProfile().getName(),
+				player.latency,
+				false
 		);
+	}
+
+	private static ThreadFactory namedThreadFactory(String name, boolean daemon) {
+		return runnable -> {
+			Thread thread = new Thread(runnable, name);
+			thread.setDaemon(daemon);
+			return thread;
+		};
 	}
 
 	private void writeFullSnapshot(List<LocalPlayer> localPlayers) throws IOException {

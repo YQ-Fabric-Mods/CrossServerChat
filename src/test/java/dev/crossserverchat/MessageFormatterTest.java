@@ -63,6 +63,34 @@ class MessageFormatterTest {
 		assertNull(effectiveStyle(rendered, "Hello").color());
 	}
 
+	@Test
+	void ignoresInteractiveTagsOutsideFormattedTextSubset() {
+		Component rendered = MessageFormatter.render(
+				"<click:run_command:'/say hi'><green>%player%</green></click>: %message%",
+				message("survival", "Steve", "Hello")
+		);
+
+		assertNull(rendered.clickEvent());
+		assertNull(effectiveStyle(rendered, "Steve").clickEvent());
+		assertEquals("<click:run_command:'/say hi'>Steve</click>: Hello", plainText(rendered));
+	}
+
+	@Test
+	void convertsMiniMessageToNativeMinecraftComponent() {
+		net.minecraft.network.chat.Component chat = MessageFormatter.renderNative(
+				"<#55ffaa><bold>[%server%]</bold></#55ffaa> <yellow>%player%</yellow><gray>: %message%",
+				message("survival", "Steve", "Hello")
+		);
+		net.minecraft.network.chat.Component tab = MessageFormatter.renderPlayerListDisplayNative(
+				"%player% <green>[%server%]</green>",
+				"survival",
+				"Steve"
+		);
+
+		assertEquals("[survival] Steve: Hello", chat.getString());
+		assertEquals("Steve [survival]", tab.getString());
+	}
+
 	private static RelayMessage message(String server, String player, String text) {
 		return RelayMessage.create(MessageType.PLAYER_CHAT, server, UUID.randomUUID(), player, text);
 	}

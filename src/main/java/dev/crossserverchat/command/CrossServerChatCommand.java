@@ -1,22 +1,25 @@
 package dev.crossserverchat.command;
 
 import com.mojang.brigadier.Command;
-import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
+import com.mojang.brigadier.CommandDispatcher;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.network.chat.Component;
 
 public final class CrossServerChatCommand {
+	private static final int GAMEMASTER_PERMISSION_LEVEL = 2;
+
 	private CrossServerChatCommand() {
 	}
 
-	public static void register(ReloadHandler reloadHandler) {
-		CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) ->
-				dispatcher.register(Commands.literal("crossserverchat")
-						.requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
-						.then(Commands.literal("reload")
-								.executes(context -> reload(context.getSource(), reloadHandler))))
-		);
+	public static void register(
+			CommandDispatcher<CommandSourceStack> dispatcher,
+			ReloadHandler reloadHandler
+	) {
+		dispatcher.register(Commands.literal("crossserverchat")
+				.requires(source -> source.hasPermission(GAMEMASTER_PERMISSION_LEVEL))
+				.then(Commands.literal("reload")
+						.executes(context -> reload(context.getSource(), reloadHandler))));
 	}
 
 	private static int reload(CommandSourceStack source, ReloadHandler reloadHandler) {

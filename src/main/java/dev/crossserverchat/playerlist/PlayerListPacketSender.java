@@ -1,10 +1,8 @@
 package dev.crossserverchat.playerlist;
 
 import com.mojang.authlib.GameProfile;
-import dev.crossserverchat.mixin.PlayerInfoPacketAccessor;
-import net.kyori.adventure.platform.modcommon.MinecraftServerAudiences;
-import net.kyori.adventure.text.minimessage.MiniMessage;
-import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
+import dev.crossserverchat.MessageFormatter;
+import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.game.ClientboundPlayerInfoRemovePacket;
 import net.minecraft.network.protocol.game.ClientboundPlayerInfoUpdatePacket;
 import net.minecraft.network.protocol.game.ClientboundPlayerInfoUpdatePacket.Action;
@@ -14,6 +12,7 @@ import net.minecraft.world.level.GameType;
 
 import java.util.ArrayList;
 import java.util.EnumSet;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -24,20 +23,14 @@ public final class PlayerListPacketSender {
 			Action.UPDATE_GAME_MODE,
 			Action.UPDATE_LISTED,
 			Action.UPDATE_DISPLAY_NAME,
-			Action.UPDATE_LATENCY,
-			Action.UPDATE_LIST_ORDER,
-			Action.UPDATE_HAT
+			Action.UPDATE_LATENCY
 	);
-	private static final MiniMessage MINI_MESSAGE =
-			MiniMessage.miniMessage(MiniMessage.Preset.FORMATTED_TEXT);
 
 	private final MinecraftServer server;
-	private final MinecraftServerAudiences audiences;
 	private final String displayFormat;
 
 	public PlayerListPacketSender(MinecraftServer server, String displayFormat) {
 		this.server = server;
-		this.audiences = MinecraftServerAudiences.of(server);
 		this.displayFormat = displayFormat;
 	}
 
@@ -46,7 +39,7 @@ public final class PlayerListPacketSender {
 			return;
 		}
 		server.execute(() -> {
-			Set<UUID> localIds = Set.copyOf(server.getPlayerList().getPlayersByUUID().keySet());
+			Set<UUID> localIds = localPlayerIds();
 			List<UUID> removed = diff.removed().stream()
 					.filter(uuid -> !localIds.contains(uuid))
 					.toList();
@@ -72,7 +65,7 @@ public final class PlayerListPacketSender {
 			if (server.getPlayerList().getPlayer(target.getUUID()) != target) {
 				return;
 			}
-			Set<UUID> localIds = Set.copyOf(server.getPlayerList().getPlayersByUUID().keySet());
+			Set<UUID> localIds = localPlayerIds();
 			List<RemotePlayerView> filtered = players.stream()
 					.filter(player -> !localIds.contains(player.uuid()))
 					.toList();
@@ -87,7 +80,7 @@ public final class PlayerListPacketSender {
 			return;
 		}
 		server.execute(() -> {
-			Set<UUID> localIds = Set.copyOf(server.getPlayerList().getPlayersByUUID().keySet());
+			Set<UUID> localIds = localPlayerIds();
 			List<UUID> filtered = playerIds.stream()
 					.filter(uuid -> !localIds.contains(uuid))
 					.toList();
@@ -95,6 +88,14 @@ public final class PlayerListPacketSender {
 				server.getPlayerList().broadcastAll(new ClientboundPlayerInfoRemovePacket(filtered));
 			}
 		});
+	}
+
+	private Set<UUID> localPlayerIds() {
+		Set<UUID> localIds = new HashSet<>();
+		for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+			localIds.add(player.getUUID());
+		}
+		return localIds;
 	}
 
 	private void broadcastUpdates(
@@ -136,8 +137,6 @@ public final class PlayerListPacketSender {
 					player.latency(),
 					GameType.SURVIVAL,
 					displayName(player),
-					true,
-					-1,
 					null
 			));
 		}
@@ -146,18 +145,11 @@ public final class PlayerListPacketSender {
 				actions,
 				List.<ServerPlayer>of()
 		);
-		((PlayerInfoPacketAccessor) (Object) packet).crossServerChat$setEntries(entries);
+		packet.entries = entries;
 		return packet;
 	}
 
-	private net.minecraft.network.chat.Component displayName(RemotePlayerView player) {
-		String template = displayFormat
-				.replace("%server%", "<server/>")
-				.replace("%player%", "<player/>");
-		return audiences.asNative(MINI_MESSAGE.deserialize(
-				template,
-				Placeholder.unparsed("server", player.server()),
-				Placeholder.unparsed("player", player.name())
-		));
+	private Component displayName(RemotePlayerView player) {
+		return MessageFormatter.renderPlayerListDisplayNative(displayFormat, player.server(), player.name());
 	}
 }

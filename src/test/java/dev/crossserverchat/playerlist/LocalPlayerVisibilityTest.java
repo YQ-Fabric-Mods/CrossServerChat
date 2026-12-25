@@ -58,7 +58,7 @@ class LocalPlayerVisibilityTest {
 		directory.put(transmit(List.of(new LocalPlayer(ADMIN, "Admin", 15, false))));
 		RemotePlayerDirectory.Diff restored = directory.reconcile(Set.of());
 		assertEquals(List.of(ADMIN), restored.added().stream().map(RemotePlayerView::uuid).toList());
-		assertEquals(15, restored.added().getFirst().latency());
+		assertEquals(15, restored.added().get(0).latency());
 		assertTrue(restored.removed().isEmpty());
 	}
 

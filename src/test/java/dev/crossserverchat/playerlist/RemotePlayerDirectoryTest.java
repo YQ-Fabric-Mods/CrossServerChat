@@ -25,7 +25,7 @@ class RemotePlayerDirectoryTest {
 
 		directory.put(snapshot("Survival", "Alex", 50));
 		RemotePlayerDirectory.Diff updated = directory.reconcile(Set.of());
-		assertTrue(updated.updated().getFirst().latencyChanged());
+		assertTrue(updated.updated().get(0).latencyChanged());
 
 		directory.remove(PlayerListProtocol.serverId("Survival"));
 		RemotePlayerDirectory.Diff removed = directory.reconcile(Set.of());
@@ -44,7 +44,7 @@ class RemotePlayerDirectoryTest {
 		String expectedServer = survival.serverId().compareTo(creative.serverId()) < 0
 				? "Survival"
 				: "Creative";
-		assertEquals(expectedServer, diff.added().getFirst().server());
+		assertEquals(expectedServer, diff.added().get(0).server());
 
 		RemotePlayerDirectory.Diff local = directory.reconcile(Set.of(ALEX));
 		assertEquals(List.of(ALEX), local.removed());
